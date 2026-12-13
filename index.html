@@ -179,7 +179,8 @@
             class="px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
             <option value="ALL">All Statuses</option>
             <option value="DISCREPANCY">Discrepancies Only</option>
-            <option value="MATCH">Matched Only</option>
+            <option value="MATCH">Matches Only</option>
+            <option value="UNCOUNTED">Uncounted</option>
           </select>
         </div>
       </div>
@@ -260,6 +261,14 @@
               class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm transition-all">
               Start Camera
             </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <label for="camera-device-select" class="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">Camera:</label>
+            <select id="camera-device-select"
+              class="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="">Default / Rear Camera</option>
+            </select>
           </div>
 
           <div id="camera-status-box" class="hidden rounded-xl p-3.5 text-sm font-medium"></div>
@@ -553,85 +562,38 @@
   <!-- ==================== APPLICATION LOGIC ==================== -->
   <script>
     // =========================================================================
-    // 1. STATE & STORAGE MANAGEMENT
+    // 1. STATE, SAMPLE DATA & LOCALSTORAGE PERSISTENCE
     // =========================================================================
-    const STORAGE_KEYS = {
-      ITEMS: 'stockcount_items_v1',
-      LOCATIONS: 'stockcount_locations_v1'
-    };
+    const STORAGE_KEY_ITEMS = 'stockcount_pro_items_v1';
+    const STORAGE_KEY_LOCATIONS = 'stockcount_pro_locations_v1';
+
+    const SAMPLE_ITEMS = [
+      { name: 'Thermal Receipt Rolls 80mm', sku: 'SUP-80R', qty: 48, location: 'A1-01' },
+      { name: 'A4 Copy Paper 80gsm Ream', sku: 'PAP-080', qty: 30, location: 'A1-01' },
+      { name: 'Heavy Duty Packing Tape', sku: 'PKG-009', qty: 65, location: 'A1-02' },
+      { name: 'Bubble Wrap Roll 50m', sku: 'PKG-014', qty: 12, location: 'A1-02' },
+      { name: 'Nitrile Gloves Box (L)', sku: 'SAF-102', qty: 24, location: 'B2-01' },
+      { name: 'Safety Vest High-Vis', sku: 'SAF-205', qty: 15, location: 'B2-01' },
+      { name: 'Wireless Barcode Scanner', sku: 'ELC-301', qty: 6, location: 'C1-01' },
+      { name: 'AA Alkaline Batteries (24pk)', sku: 'ELC-410', qty: 18, location: 'C1-01' },
+      { name: 'Corrugated Carton 12x10x8', sku: 'BOX-121', qty: 120, location: 'D3-04' },
+      { name: 'Corrugated Carton 18x14x12', sku: 'BOX-181', qty: 85, location: 'D3-04' },
+      { name: 'Stretch Film Roll 500mm', sku: 'PKG-500', qty: 20, location: 'D3-04' },
+      { name: 'Permanent Marker Black (12pk)', sku: 'STN-012', qty: 40, location: 'A1-02' }
+    ];
 
     let items = [];
     let locations = [];
     let currentView = 'inventory';
-    let currentLocation = '';
-    let html5QrCode = null;
-    let isCameraRunning = false;
+    let currentLocation = 'A1-01';
     let pendingImportRows = [];
     let pendingImportHeaders = [];
     let confirmCallback = null;
-
-    // Sample dataset for immediate testing
-    const SAMPLE_ITEMS = [
-      { name: 'Wireless Barcode Scanner', sku: 'ELC-101', qty: 14, location: 'A1-01' },
-      { name: 'Thermal Shipping Labels (Roll)', sku: 'LBL-204', qty: 45, location: 'A1-01' },
-      { name: 'USB-C Charging Cable 2m', sku: 'ELC-118', qty: 30, location: 'A1-01' },
-      { name: 'Heavy Duty Packing Tape 48mm', sku: 'PKG-001', qty: 60, location: 'A1-02' },
-      { name: 'Bubble Wrap Roll 500mm', sku: 'PKG-015', qty: 12, location: 'A1-02' },
-      { name: 'Corrugated Box 30x30x30cm', sku: 'BOX-300', qty: 120, location: 'A1-02' },
-      { name: 'Safety Gloves (Size L)', sku: 'PPE-402', qty: 25, location: 'B2-01' },
-      { name: 'High-Vis Warehouse Vest', sku: 'PPE-410', qty: 18, location: 'B2-01' },
-      { name: 'Utility Box Cutter Knife', sku: 'TLS-088', qty: 22, location: 'B2-01' },
-      { name: 'Stretch Pallet Wrap Clear', sku: 'PKG-090', qty: 16, location: 'C1-05' },
-      { name: 'Stainless Steel Cable Ties', sku: 'HDW-512', qty: 80, location: 'C1-05' },
-      { name: 'LED Warehouse Floodlight 50W', sku: 'LGT-701', qty: 9, location: 'C1-05' }
-    ];
-
-    /**
-     * Load persisted state from localStorage.
-     */
-    function loadState() {
-      try {
-        const savedItems = localStorage.getItem(STORAGE_KEYS.ITEMS);
-        const savedLocations = localStorage.getItem(STORAGE_KEYS.LOCATIONS);
-        items = savedItems ? JSON.parse(savedItems) : [];
-        locations = savedLocations ? JSON.parse(savedLocations) : [];
-        syncLocationsFromItems();
-      } catch (err) {
-        console.error('Failed to load state:', err);
-        items = [];
-        locations = [];
-      }
-    }
-
-    /**
-     * Persist state to localStorage.
-     */
-    function saveState() {
-      try {
-        syncLocationsFromItems();
-        localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-        localStorage.setItem(STORAGE_KEYS.LOCATIONS, JSON.stringify(locations));
-      } catch (err) {
-        console.error('Failed to save state:', err);
-        showToast('Could not save to local storage.', 'error');
-      }
-    }
-
-    /**
-     * Ensure every location referenced by an item exists in the locations list.
-     */
-    function syncLocationsFromItems() {
-      const locSet = new Set(locations.map(l => l.trim().toUpperCase()).filter(Boolean));
-      items.forEach(item => {
-        if (item.location && item.location.trim()) {
-          locSet.add(item.location.trim().toUpperCase());
-        }
-      });
-      locations = Array.from(locSet).sort();
-    }
+    let html5QrCode = null;
+    let isCameraRunning = false;
 
     function generateId() {
-      return 'itm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      return 'itm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     }
 
     function escapeHtml(str) {
@@ -643,61 +605,114 @@
         .replace(/'/g, '&#39;');
     }
 
+    function syncLocationsFromItems() {
+      const merged = new Set(locations.map(l => String(l || '').trim().toUpperCase()).filter(Boolean));
+      items.forEach(item => {
+        if (item && item.location) {
+          item.location = String(item.location).trim().toUpperCase() || 'UNASSIGNED';
+          merged.add(item.location);
+        }
+      });
+      locations = Array.from(merged).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+
+    function saveState() {
+      try {
+        syncLocationsFromItems();
+        localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+        localStorage.setItem(STORAGE_KEY_LOCATIONS, JSON.stringify(locations));
+      } catch (err) {
+        console.error('Failed to save state to localStorage:', err);
+        showToast('Could not save changes to browser storage.', 'error');
+      }
+    }
+
+    function loadState() {
+      try {
+        const rawItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+        const rawLocs = localStorage.getItem(STORAGE_KEY_LOCATIONS);
+
+        items = rawItems ? JSON.parse(rawItems) : [];
+        locations = rawLocs ? JSON.parse(rawLocs) : [];
+
+        if (!Array.isArray(items)) items = [];
+        if (!Array.isArray(locations)) locations = [];
+
+        items = items.map(item => ({
+          id: item.id || generateId(),
+          name: String(item.name || item.sku || 'Unnamed Item'),
+          sku: String(item.sku || 'N/A').toUpperCase(),
+          originalQty: Math.max(0, Number(item.originalQty) || 0),
+          countedQty: Math.max(0, Number(item.countedQty) ?? Number(item.originalQty) ?? 0),
+          location: String(item.location || 'UNASSIGNED').trim().toUpperCase() || 'UNASSIGNED',
+          updatedAt: item.updatedAt || ''
+        }));
+
+        syncLocationsFromItems();
+      } catch (err) {
+        console.error('Failed to load state from localStorage:', err);
+        items = [];
+        locations = [];
+      }
+    }
+
     // =========================================================================
     // 2. NAVIGATION & VIEW ROUTING
     // =========================================================================
-    function navigateTo(view, locationLabel = '') {
-      // Stop camera if leaving scan view
-      if (currentView === 'scan' && view !== 'scan' && isCameraRunning) {
+    function updateNavActiveState(viewName) {
+      const activeDesktop = 'bg-white text-indigo-600 shadow-2xs';
+      const inactiveDesktop = 'text-slate-600 hover:text-slate-900';
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isMatch = btn.dataset.nav === viewName;
+        btn.className = `nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all ${isMatch ? activeDesktop : inactiveDesktop}`;
+      });
+
+      const activeMobile = 'bg-indigo-50 text-indigo-600';
+      const inactiveMobile = 'text-slate-500 hover:text-slate-800';
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        const isMatch = btn.dataset.nav === viewName;
+        btn.className = `mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold ${isMatch ? activeMobile : inactiveMobile}`;
+      });
+    }
+
+    function navigateTo(viewName, loc = null) {
+      const validViews = ['inventory', 'scan', 'location-count', 'barcodes', 'upload'];
+      const targetView = validViews.includes(viewName) ? viewName : 'inventory';
+
+      if (currentView === 'scan' && targetView !== 'scan' && isCameraRunning) {
         stopCameraScanner();
       }
 
-      currentView = view;
-      document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
-
-      const targetSection = document.getElementById(`view-${view}`);
-      if (targetSection) targetSection.classList.remove('hidden');
-
-      // Update active nav styles (desktop & mobile)
-      const activeNavKey = view === 'location-count' ? 'scan' : view;
-      document.querySelectorAll('.nav-btn').forEach(btn => {
-        const isActive = btn.dataset.nav === activeNavKey;
-        btn.className = isActive
-          ? 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-indigo-600 shadow-xs'
-          : 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-600 hover:text-slate-900';
-      });
-      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-        const isActive = btn.dataset.nav === activeNavKey;
-        btn.className = isActive
-          ? 'mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold text-indigo-600 bg-indigo-50'
-          : 'mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-500';
-      });
-
-      // Render view-specific content
-      if (view === 'inventory') {
-        renderInventory();
-      } else if (view === 'scan') {
-        renderScanView();
-        setTimeout(() => {
-          const input = document.getElementById('handheld-scan-input');
-          if (input) input.focus();
-        }, 100);
-      } else if (view === 'barcodes') {
-        renderBarcodesView();
-      } else if (view === 'location-count') {
-        currentLocation = locationLabel.trim().toUpperCase();
-        if (currentLocation && !locations.includes(currentLocation)) {
+      if (loc) {
+        currentLocation = String(loc).trim().toUpperCase();
+        if (!locations.includes(currentLocation)) {
           locations.push(currentLocation);
           saveState();
         }
-        renderLocationCountPage();
       }
+
+      currentView = targetView;
+      document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+      document.getElementById(`view-${targetView}`).classList.remove('hidden');
+
+      const navHighlight = targetView === 'location-count' ? 'scan' : targetView;
+      updateNavActiveState(navHighlight);
+
+      if (targetView === 'inventory') renderInventory();
+      else if (targetView === 'scan') {
+        renderScanView();
+        setTimeout(() => {
+          const input = document.getElementById('handheld-scan-input');
+          if (input && window.innerWidth >= 768) input.focus();
+        }, 50);
+      } else if (targetView === 'location-count') renderLocationCountPage();
+      else if (targetView === 'barcodes') renderBarcodesView();
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     // =========================================================================
-    // 3. MASTER INVENTORY VIEW
+    // 3. MASTER INVENTORY VIEW (WITH INLINE LOCATION & COUNTED EDITING)
     // =========================================================================
     function renderInventory() {
       // Populate location filter dropdown while preserving selection
@@ -733,9 +748,11 @@
           item.sku.toLowerCase().includes(query);
         const matchesLoc = selectedLoc === 'ALL' || item.location === selectedLoc;
         const diff = item.countedQty - item.originalQty;
+        const isUncounted = !item.updatedAt && item.countedQty === item.originalQty;
         const matchesVar = varianceFilter === 'ALL' ||
           (varianceFilter === 'DISCREPANCY' && diff !== 0) ||
-          (varianceFilter === 'MATCH' && diff === 0);
+          (varianceFilter === 'MATCH' && diff === 0) ||
+          (varianceFilter === 'UNCOUNTED' && isUncounted);
         return matchesQuery && matchesLoc && matchesVar;
       });
 
@@ -746,7 +763,7 @@
           <div class="p-10 text-center space-y-4">
             <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
               <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V7a2 2 0 00-2-2H6a2 2 0 00-2 2v6m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V7a2 2 0 00-2-2H6a2 2 0 00-2 2v6m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707-.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
               </svg>
             </div>
             <div>
@@ -770,7 +787,7 @@
         return;
       }
 
-      // Render responsive table
+      // Render responsive table with inline Location & Counted editing
       container.innerHTML = `
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
@@ -779,7 +796,7 @@
                 <th class="py-3.5 px-4">Item / SKU</th>
                 <th class="py-3.5 px-4">Location</th>
                 <th class="py-3.5 px-4 text-right">Original</th>
-                <th class="py-3.5 px-4 text-right">Counted</th>
+                <th class="py-3.5 px-4 text-center">Counted</th>
                 <th class="py-3.5 px-4 text-center">Variance</th>
                 <th class="py-3.5 px-4 text-right">Action</th>
               </tr>
@@ -794,6 +811,10 @@
                     : 'bg-rose-50 text-rose-700 border-rose-200';
                 const badgeText = diff === 0 ? 'Match' : (diff > 0 ? `+${diff}` : `${diff}`);
 
+                const locOptions = locations.map(l =>
+                  `<option value="${escapeHtml(l)}" ${l === item.location ? 'selected' : ''}>${escapeHtml(l)}</option>`
+                ).join('') + `<option value="__NEW_LOCATION__">+ New Location...</option>`;
+
                 return `
                   <tr class="hover:bg-slate-50/80 transition-colors">
                     <td class="py-3.5 px-4">
@@ -801,22 +822,52 @@
                       <div class="text-xs font-mono text-slate-500 mt-0.5">${escapeHtml(item.sku)}</div>
                     </td>
                     <td class="py-3.5 px-4">
-                      <button onclick="navigateTo('location-count', '${escapeHtml(item.location)}')"
-                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors">
-                        ${escapeHtml(item.location)}
-                      </button>
+                      <div class="flex items-center gap-1.5">
+                        <select aria-label="Edit location for ${escapeHtml(item.name)}"
+                          onchange="handleInlineLocationChange('${item.id}', this)"
+                          class="px-2.5 py-1.5 bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200 rounded-lg text-xs font-bold text-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                          ${locOptions}
+                        </select>
+                        <button onclick="navigateTo('location-count', '${escapeHtml(item.location)}')"
+                          title="Open ${escapeHtml(item.location)} count page"
+                          class="px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 rounded-lg hover:bg-slate-100">
+                          Bin
+                        </button>
+                      </div>
                     </td>
                     <td class="py-3.5 px-4 text-right font-medium text-slate-600">${item.originalQty}</td>
-                    <td class="py-3.5 px-4 text-right font-bold text-slate-900">${item.countedQty}</td>
+                    <td class="py-3.5 px-4">
+                      <div class="inline-flex items-center justify-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                        <button onclick="adjustInventoryItemQty('${item.id}', -1)" aria-label="Decrease counted qty"
+                          class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 active:scale-95 text-slate-800 font-extrabold text-base flex items-center justify-center shadow-2xs">
+                          &minus;
+                        </button>
+                        <input type="number" min="0" value="${item.countedQty}"
+                          aria-label="Counted quantity for ${escapeHtml(item.name)}"
+                          onchange="setInventoryItemQty('${item.id}', this.value)"
+                          class="w-14 text-center bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none" />
+                        <button onclick="adjustInventoryItemQty('${item.id}', 1)" aria-label="Increase counted qty"
+                          class="w-8 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-base flex items-center justify-center shadow-2xs">
+                          +
+                        </button>
+                      </div>
+                    </td>
                     <td class="py-3.5 px-4 text-center">
                       <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${badgeClass}">
                         ${badgeText}
                       </span>
                     </td>
-                    <td class="py-3.5 px-4 text-right">
+                    <td class="py-3.5 px-4 text-right whitespace-nowrap">
                       <button onclick="navigateTo('location-count', '${escapeHtml(item.location)}')"
-                        class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                        class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 mr-2">
                         Count &rarr;
+                      </button>
+                      <button onclick="openConfirmModal('Delete Item?', 'Remove ${escapeHtml(item.name)} from stock count?', () => deleteItem('${item.id}'))"
+                        title="Delete Item"
+                        class="inline-flex items-center p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-7 0h8" />
+                        </svg>
                       </button>
                     </td>
                   </tr>`;
@@ -826,10 +877,95 @@
         </div>`;
     }
 
+    function adjustInventoryItemQty(id, delta) {
+      const item = items.find(i => i.id === id);
+      if (!item) return;
+      item.countedQty = Math.max(0, (Number(item.countedQty) || 0) + delta);
+      item.updatedAt = new Date().toISOString();
+      saveState();
+      renderInventory();
+    }
+
+    function setInventoryItemQty(id, val) {
+      const item = items.find(i => i.id === id);
+      if (!item) return;
+      const parsed = parseInt(val, 10);
+      item.countedQty = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+      item.updatedAt = new Date().toISOString();
+      saveState();
+      renderInventory();
+    }
+
+    function handleInlineLocationChange(id, selectEl) {
+      const item = items.find(i => i.id === id);
+      if (!item) return;
+
+      if (selectEl.value === '__NEW_LOCATION__') {
+        openNewLocationInlinePrompt(item, selectEl);
+        return;
+      }
+
+      const newLoc = selectEl.value.trim().toUpperCase();
+      if (!newLoc || newLoc === item.location) return;
+
+      item.location = newLoc;
+      item.updatedAt = new Date().toISOString();
+      saveState();
+      showToast(`Moved "${item.name}" to ${newLoc}`, 'info');
+      renderInventory();
+    }
+
+    function openNewLocationInlinePrompt(item, selectEl) {
+      // Replace dropdown with an inline text input + Save/Cancel so we never use native prompt()
+      const parent = selectEl.parentElement;
+      const originalHtml = parent.innerHTML;
+      parent.innerHTML = `
+        <div class="inline-flex items-center gap-1">
+          <input type="text" placeholder="NEW-LOC"
+            class="inline-new-loc-input w-24 px-2 py-1 bg-white border border-indigo-400 rounded-lg text-xs font-bold uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button type="button" class="save-new-loc-btn px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">Save</button>
+          <button type="button" class="cancel-new-loc-btn px-1.5 py-1 text-slate-500 hover:text-slate-800 text-xs font-semibold">&times;</button>
+        </div>`;
+
+      const input = parent.querySelector('.inline-new-loc-input');
+      const saveBtn = parent.querySelector('.save-new-loc-btn');
+      const cancelBtn = parent.querySelector('.cancel-new-loc-btn');
+      input.focus();
+
+      const commit = () => {
+        const cleaned = (input.value || '').trim().toUpperCase();
+        if (!cleaned) {
+          parent.innerHTML = originalHtml;
+          return;
+        }
+        if (!locations.includes(cleaned)) {
+          locations.push(cleaned);
+        }
+        item.location = cleaned;
+        item.updatedAt = new Date().toISOString();
+        saveState();
+        showToast(`Created location ${cleaned} and moved "${item.name}"`, 'success');
+        renderInventory();
+      };
+
+      saveBtn.addEventListener('click', commit);
+      cancelBtn.addEventListener('click', () => {
+        parent.innerHTML = originalHtml;
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          parent.innerHTML = originalHtml;
+        }
+      });
+    }
+
     // =========================================================================
     // 4. SCAN LOCATION VIEW (HANDHELD + LIVE CAMERA)
     // =========================================================================
-    function renderScanView() {
+    async function renderScanView() {
       const dropdown = document.getElementById('scan-location-dropdown');
       dropdown.innerHTML = `<option value="">-- Choose a Location --</option>` +
         locations.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
@@ -843,6 +979,24 @@
             class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-slate-700 text-xs font-bold transition-all">
             ${escapeHtml(l)}
           </button>`).join('');
+      }
+
+      // Populate available cameras if supported
+      const camSelect = document.getElementById('camera-device-select');
+      if (typeof Html5Qrcode !== 'undefined' && Html5Qrcode.getCameras && camSelect.options.length <= 1) {
+        try {
+          const devices = await Html5Qrcode.getCameras();
+          if (devices && devices.length) {
+            camSelect.innerHTML = devices.map((d, idx) =>
+              `<option value="${escapeHtml(d.id)}">${escapeHtml(d.label || `Camera ${idx + 1}`)}</option>`
+            ).join('');
+            // Prefer back/environment camera by default
+            const backCam = devices.find(d => /back|rear|environment/i.test(d.label));
+            if (backCam) camSelect.value = backCam.id;
+          }
+        } catch (_) {
+          // Camera list requires permission on some browsers; keep default option
+        }
       }
     }
 
@@ -891,8 +1045,11 @@
         toggleBtn.textContent = 'Starting...';
         toggleBtn.disabled = true;
 
+        const selectedCamId = document.getElementById('camera-device-select').value;
+        const cameraConfig = selectedCamId ? { deviceId: { exact: selectedCamId } } : { facingMode: 'environment' };
+
         await html5QrCode.start(
-          { facingMode: 'environment' },
+          cameraConfig,
           { fps: 10, qrbox: { width: 250, height: 120 } },
           (decodedText) => {
             const loc = decodedText.trim().toUpperCase();
