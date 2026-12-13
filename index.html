@@ -189,6 +189,19 @@
       <div id="inventory-list-container" class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <!-- Populated dynamically by renderInventory() -->
       </div>
+
+      <!-- Storage Persistence Warning Banner (shown if localStorage is unavailable or non-persistent) -->
+      <div id="storage-warning-banner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-4 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <p class="font-bold">Browser Storage Warning</p>
+          <p id="storage-warning-text" class="text-xs mt-0.5 text-amber-800">
+            Safari may clear data on refresh in Private Browsing or restricted storage mode. Export CSV/Excel backups regularly.
+          </p>
+        </div>
+        <button onclick="exportStockCount('xlsx')" class="px-3.5 py-2 bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold rounded-xl whitespace-nowrap">
+          Backup Excel Now
+        </button>
+      </div>
     </section>
 
     <!-- ==================== VIEW 2: SCAN LOCATION ==================== -->
@@ -434,6 +447,10 @@
             <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Location Label Column *</label>
             <select id="map-location" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium"></select>
           </div>
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Counted Qty Column (Optional)</label>
+            <select id="map-counted" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium"></select>
+          </div>
         </div>
 
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
@@ -591,6 +608,7 @@
     let confirmCallback = null;
     let html5QrCode = null;
     let isCameraRunning = false;
+    let storagePersistenceOk = true;
 
     function generateId() {
       return 'itm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -619,21 +637,83 @@
     function saveState() {
       try {
         syncLocationsFromItems();
-        localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
-        localStorage.setItem(STORAGE_KEY_LOCATIONS, JSON.stringify(locations));
+        const itemsJson = JSON.stringify(items);
+        const locsJson = JSON.stringify(locations);
+
+        // Save in window.name as a tab-level backup in case localStorage is restricted
+        try {
+          window.name = JSON.stringify({
+            __stockcount_backup: true,
+            items: JSON.parse(itemsJson),
+            locations: JSON.parse(locsJson),
+            savedAt: Date.now()
+          });
+        } catch (_) {
+          // Ignore window.name size limits if very large
+        }
+
+        localStorage.setItem(STORAGE_KEY_ITEMS, itemsJson);
+        localStorage.setItem(STORAGE_KEY_LOCATIONS, locsJson);
       } catch (err) {
         console.error('Failed to save state to localStorage:', err);
+        storagePersistenceOk = false;
+        updateStorageWarningBanner('Browser storage is full or blocked. Changes may be lost on refresh—export CSV/Excel often.');
         showToast('Could not save changes to browser storage.', 'error');
       }
     }
 
+    function checkLocalStoragePersistence() {
+      try {
+        const probeKey = '__stockcount_probe__';
+        localStorage.setItem(probeKey, '1');
+        const readBack = localStorage.getItem(probeKey);
+        localStorage.removeItem(probeKey);
+        if (readBack !== '1') {
+          storagePersistenceOk = false;
+          updateStorageWarningBanner('Safari is not persisting localStorage (check if Private Browsing is enabled). Export backups frequently.');
+        }
+      } catch (_) {
+        storagePersistenceOk = false;
+        updateStorageWarningBanner('Safari blocked localStorage access (Private Browsing or strict privacy mode). Export backups frequently.');
+      }
+    }
+
+    function updateStorageWarningBanner(customMsg = '') {
+      const banner = document.getElementById('storage-warning-banner');
+      const textEl = document.getElementById('storage-warning-text');
+      if (!banner) return;
+      if (customMsg && textEl) textEl.textContent = customMsg;
+      if (!storagePersistenceOk) {
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
     function loadState() {
+      checkLocalStoragePersistence();
       try {
         const rawItems = localStorage.getItem(STORAGE_KEY_ITEMS);
         const rawLocs = localStorage.getItem(STORAGE_KEY_LOCATIONS);
 
         items = rawItems ? JSON.parse(rawItems) : [];
         locations = rawLocs ? JSON.parse(rawLocs) : [];
+
+        // If localStorage is empty on refresh, check window.name fallback for the current tab
+        if ((!Array.isArray(items) || items.length === 0) && window.name) {
+          try {
+            const parsedWin = JSON.parse(window.name);
+            if (parsedWin && parsedWin.__stockcount_backup && Array.isArray(parsedWin.items) && parsedWin.items.length > 0) {
+              items = parsedWin.items;
+              if (Array.isArray(parsedWin.locations)) {
+                locations = parsedWin.locations;
+              }
+              showToast('Restored session data from tab backup.', 'info');
+            }
+          } catch (_) {
+            // window.name is not our JSON payload
+          }
+        }
 
         if (!Array.isArray(items)) items = [];
         if (!Array.isArray(locations)) locations = [];
@@ -649,10 +729,13 @@
         }));
 
         syncLocationsFromItems();
+        updateStorageWarningBanner();
       } catch (err) {
         console.error('Failed to load state from localStorage:', err);
         items = [];
         locations = [];
+        storagePersistenceOk = false;
+        updateStorageWarningBanner('Could not read saved stock data. Export CSV/Excel backups regularly.');
       }
     }
 
@@ -1407,13 +1490,17 @@
       ['map-name', 'map-sku', 'map-qty', 'map-location'].forEach(id => {
         document.getElementById(id).innerHTML = optionsHtml;
       });
+      document.getElementById('map-counted').innerHTML =
+        `<option value="__NONE__">-- None (Default to 0) --</option>` + optionsHtml;
 
       // Auto-detect best matching columns
       const findMatch = (keywords) => headers.find(h => keywords.some(k => h.toLowerCase().includes(k))) || headers[0];
       document.getElementById('map-name').value = findMatch(['name', 'item', 'product', 'desc', 'title']);
       document.getElementById('map-sku').value = findMatch(['sku', 'code', 'part', 'barcode', 'id']);
-      document.getElementById('map-qty').value = findMatch(['qty', 'quantity', 'stock', 'count', 'onhand']);
+      document.getElementById('map-qty').value = findMatch(['qty', 'quantity', 'stock', 'onhand']);
       document.getElementById('map-location').value = findMatch(['location', 'bin', 'shelf', 'rack', 'zone', 'loc']);
+      const matchedCounted = headers.find(h => ['counted', 'actual', 'physical', 'count_qty', 'stock_count'].some(k => h.toLowerCase().includes(k)));
+      document.getElementById('map-counted').value = matchedCounted || '__NONE__';
 
       document.getElementById('column-mapping-card').classList.remove('hidden');
     }
@@ -1429,6 +1516,7 @@
       const colSku = document.getElementById('map-sku').value;
       const colQty = document.getElementById('map-qty').value;
       const colLoc = document.getElementById('map-location').value;
+      const colCounted = document.getElementById('map-counted').value;
       const mode = document.querySelector('input[name="import-mode"]:checked').value;
 
       const now = new Date().toISOString();
@@ -1437,6 +1525,13 @@
           const name = String(row[colName] ?? '').trim();
           const sku = String(row[colSku] ?? '').trim().toUpperCase();
           const qty = Math.max(0, parseInt(row[colQty], 10) || 0);
+          let countedQty = 0;
+          if (colCounted && colCounted !== '__NONE__') {
+            const rawCounted = row[colCounted];
+            if (rawCounted !== '' && rawCounted !== null && rawCounted !== undefined) {
+              countedQty = Math.max(0, parseInt(rawCounted, 10) || 0);
+            }
+          }
           const location = String(row[colLoc] ?? 'UNASSIGNED').trim().toUpperCase() || 'UNASSIGNED';
           if (!name && !sku) return null;
           return {
@@ -1444,7 +1539,7 @@
             name: name || sku,
             sku: sku || 'N/A',
             originalQty: qty,
-            countedQty: qty,
+            countedQty,
             location,
             updatedAt: now
           };
@@ -1550,6 +1645,11 @@
     function clearAllData() {
       items = [];
       locations = [];
+      try {
+        localStorage.removeItem(STORAGE_KEY_ITEMS);
+        localStorage.removeItem(STORAGE_KEY_LOCATIONS);
+        window.name = '';
+      } catch (_) {}
       saveState();
       showToast('All stock data cleared.', 'info');
       navigateTo('inventory');
