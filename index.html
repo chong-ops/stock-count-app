@@ -403,6 +403,13 @@
             </svg>
             Load Sample Data (12 Items)
           </button>
+          <button onclick="openConfirmModal('Clear All Stock Data?', 'This will permanently delete all imported items, counts, and custom locations.', clearAllData)"
+            class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-sm font-semibold px-3.5 py-2.5 rounded-xl shadow-sm transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-7 0h8" />
+            </svg>
+            Clear All Data
+          </button>
         </div>
       </div>
 
@@ -454,6 +461,87 @@
           <div>
             <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Notes Column (Optional)</label>
             <select id="map-notes" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium"></select>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-4 text-sm font-medium text-slate-700">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Import Mode:</span>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="import-mode" value="replace" checked class="text-indigo-600 focus:ring-indigo-500" />
+              <span>Replace Existing Stock</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="import-mode" value="append" class="text-indigo-600 focus:ring-indigo-500" />
+              <span>Append to Existing Stock</span>
+            </label>
+          </div>
+
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="cancelImportMapping()" class="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">
+              Cancel
+            </button>
+            <button type="button" onclick="confirmImportData()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm">
+              Import &amp; Save Stock
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
+  <nav class="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1 shadow-lg">
+    <button data-nav="inventory" onclick="navigateTo('inventory')" class="mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold">
+      <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+      </svg>
+      Inventory
+    </button>
+    <button data-nav="scan" onclick="navigateTo('scan')" class="mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold">
+      <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10" />
+      </svg>
+      Scan
+    </button>
+    <button data-nav="barcodes" onclick="navigateTo('barcodes')" class="mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold">
+      <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h2v12H4V6zm4 0h1v12H8V6zm3 0h2v12h-2V6zm4 0h1v12h-1V6zm3 0h2v12h-2V6z" />
+      </svg>
+      Barcodes
+    </button>
+    <button data-nav="upload" onclick="navigateTo('upload')" class="mobile-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold">
+      <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+      </svg>
+      Import
+    </button>
+  </nav>
+
+  <!-- ==================== MODAL: ADD ITEM ==================== -->
+  <div id="add-item-modal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-slate-900">Add Stock Item</h3>
+        <button type="button" onclick="closeAddItemModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold leading-none">&times;</button>
+      </div>
+      <form onsubmit="handleAddItemSubmit(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Item Name *</label>
+          <input id="add-item-name" type="text" required placeholder="e.g. Thermal Labels 100x150mm"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">SKU *</label>
+            <input id="add-item-sku" type="text" required placeholder="e.g. LBL-100"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Counted Qty *</label>
+            <input id="add-item-qty" type="number" min="0" required value="1"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white" />
           </div>
         </div>
         <div>
@@ -1438,7 +1526,8 @@
       const colLoc = document.getElementById('map-location').value;
       const colCounted = document.getElementById('map-counted').value;
       const colNotes = document.getElementById('map-notes').value;
-      const mode = document.querySelector('input[name="import-mode"]:checked').value;
+      const modeInput = document.querySelector('input[name="import-mode"]:checked');
+      const mode = modeInput ? modeInput.value : 'replace';
 
       const now = new Date().toISOString();
       const imported = pendingImportRows
